@@ -1,4 +1,4 @@
-// Machine setup for dsh-lan-access: writes $DSH_HOME/lan-access.json with the
+// Machine setup for dsh-lan-webui: writes $DSH_HOME/lan-access.json with the
 // password hash and bind address, so the bundle needs no YAML editing.
 //
 // Run with the desktop app's bundled Node (no system Node required):

@@ -1,4 +1,4 @@
-// Browser half of dsh-lan-access: a "局域网访问" page in Settings.
+// Browser half of dsh-lan-webui: a "局域网访问" page in Settings.
 //
 // Hand-written client bundle (no build step). The client module system loads
 // bundles registered through `window.__ModuleLoader__.load({ id, factory })`
@@ -10,7 +10,7 @@
 // browser, so the page works in the desktop window and in an already-signed-in
 // LAN browser without any additional authentication.
 window.__ModuleLoader__.load({
-  id: 'dsh-lan-access',
+  id: 'dsh-lan-webui',
   factory: (require) => {
     var module = { exports: {} };
     var exports = module.exports;

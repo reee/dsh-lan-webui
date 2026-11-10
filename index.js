@@ -1,4 +1,4 @@
-// dsh-lan-access — serve the Desktop Web UI on a LAN address behind its own
+// dsh-lan-webui — serve the Desktop Web UI on a LAN address behind its own
 // authentication layer. Zero npm dependencies (Node builtins only).
 //
 // Architecture (see design-lan-web-access-plugin.md):

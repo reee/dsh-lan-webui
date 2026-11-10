@@ -1,4 +1,4 @@
-// End-to-end simulation of dsh-lan-access against a faithful stand-in for the
+// End-to-end simulation of dsh-lan-webui against a faithful stand-in for the
 // official loopback web server. The stand-in mirrors the real handshake:
 //   GET /?token=<ok>        -> 303 Location: ./  + Set-Cookie dsh-auth-<sha256(host)>
 //   GET /  with valid cookie-> 200 index (HTML)
@@ -8,8 +8,9 @@
 import { createServer } from 'node:http';
 import { createHash, createHmac, randomBytes, scryptSync } from 'node:crypto';
 import { connect } from 'node:net';
-import { rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import assert from 'node:assert/strict';
 import lanAccess from '../index.js';
 
@@ -209,6 +210,29 @@ pass('WS upgrade from foreign origin -> 401');
 res = await fetch(`${base}/`, { headers: { cookie: cookieHeader() }, redirect: 'manual' });
 assert.equal(res.status, 200);
 pass('curl-like request (no Origin) served');
+
+// G. client bundle registration against the harness loader semantics: the loader
+// records registrations by the id the script self-reports but verifies them by
+// the entry id (the package name). On a mismatch it replays the same script as
+// a fallback, and the second registration collides with the first ("duplicate
+// factory registration"). The bundle must register under the package name.
+{
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const clientSource = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  const registry = new Map(); // self-reported id -> factory, shared across replays
+  const runClient = () => {
+    const window = { __ModuleLoader__: { load: ({ id, factory }) => {
+      if (registry.has(id)) throw new Error(`duplicate factory registration: ${id}`);
+      registry.set(id, factory);
+    } } };
+    runInNewContext(clientSource, { window });
+  };
+  runClient();
+  if (!registry.has(pkg.name)) runClient(); // loader replay fallback (throws pre-fix)
+  assert.ok(registry.has(pkg.name),
+    `client bundle must register under the package name '${pkg.name}', got: ${[...registry.keys()].join(', ')}`);
+  pass('client bundle registers under the package name (loader replay-safe)');
+}
 
 dispose();
 internal.close();

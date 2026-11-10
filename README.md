@@ -53,6 +53,10 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 脚本会拷贝插件到 profile、追加加载条目（幂等）、写入 `%USERPROFILE%\.dsh\lan-access.json`，
 可用 `-LanHost`、`-Port`、`-Profile`、`-Password`、`-Firewall`、`-Uninstall`。
 
+> 旧版迁移：v1.1.1 之前本包曾以 `dsh-lan-access` 为名。脚本安装会自动把旧包目录、
+> `cordis.patch.yml` 条目与 profile manifest 条目迁到新名；此前经 Plugins 页安装旧名的，
+> 在页内卸载旧包再安装本包即可，本机配置（`lan-access.json`、会话密钥）不受影响。
+
 ### 方式 C：手动
 
 1. 把 `index.js`、`client.js`、`package.json`、`cordis.patch.yml` 拷到

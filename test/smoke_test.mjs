@@ -1,4 +1,4 @@
-// Unit-level smoke test for dsh-lan-access against a dumb echo stand-in for the
+// Unit-level smoke test for dsh-lan-webui against a dumb echo stand-in for the
 // internal web server. Covers auth, gating, header rewriting and proxying.
 // The faithful handshake (token -> 303 -> official cookie) lives in
 // official_sim.mjs; the real-cordis lifecycle lives in cordis_integration.mjs.

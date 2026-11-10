@@ -1,13 +1,17 @@
 <#
 .SYNOPSIS
-  Install dsh-lan-access into a DeepSeek Harness desktop profile and configure it.
+  Install dsh-lan-webui into a DeepSeek Harness desktop profile and configure it.
 
 .DESCRIPTION
   Offline/scripted install (alternative to the in-app Plugins page):
-    1. copies the package into <DSH_HOME>\profiles\<Profile>\node_modules\dsh-lan-access
+    1. copies the package into <DSH_HOME>\profiles\<Profile>\node_modules\dsh-lan-webui
     2. adds the loader entry to the profile's cordis.patch.yml (idempotent)
     3. writes <DSH_HOME>\lan-access.json via setup.js (password hash + LAN address)
     4. optionally adds a Windows Firewall rule.
+
+  Installs made under the pre-rename package name dsh-lan-access are migrated
+  automatically: package directory, patch entry and manifest entry. -Uninstall
+  removes both names.
 
   Requires the DeepSeek Harness desktop app on this machine (its bundled Node runs
   setup.js; no system Node required). Restart the app afterwards.
@@ -51,7 +55,10 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$PkgName = 'dsh-lan-access'
+$PkgName = 'dsh-lan-webui'
+# Package name used by installs made before the v1.1.1 rename; kept only to
+# migrate (and uninstall) those installs.
+$OldPkgName = 'dsh-lan-access'
 $SourceDir = $PSScriptRoot
 
 function Resolve-AppExe {
@@ -73,14 +80,20 @@ function Resolve-AppExe {
 $DshHome = if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $env:USERPROFILE '.dsh' }
 $ProfileDir = Join-Path $DshHome (Join-Path 'profiles' $Profile)
 if (-not (Test-Path -LiteralPath $ProfileDir)) { throw "Profile directory not found: $ProfileDir (is the app installed and named '$Profile'?)" }
-$TargetDir = Join-Path (Join-Path $ProfileDir 'node_modules') $PkgName
+$NodeModules = Join-Path $ProfileDir 'node_modules'
+$TargetDir = Join-Path $NodeModules $PkgName
+$OldTargetDir = Join-Path $NodeModules $OldPkgName
 $PatchPath = Join-Path $ProfileDir 'cordis.patch.yml'
 
 if ($Uninstall) {
-  if (Test-Path -LiteralPath $TargetDir) { Remove-Item -LiteralPath $TargetDir -Recurse -Force }
+  # Clean up both identities: the install may still sit under the old name.
+  foreach ($dir in @($TargetDir, $OldTargetDir)) {
+    if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+  }
   if (Test-Path -LiteralPath $PatchPath) {
     $text = Get-Content -LiteralPath $PatchPath -Raw
-    $pattern = '(?ms)^- insert:\s*\r?\n(?:\s+- id: lan-access\s*\r?\n\s+name: dsh-lan-access\s*\r?\n?)+'
+    # Matches the entry under the current name as well as the pre-rename one.
+    $pattern = '(?ms)^- insert:\s*\r?\n(?:\s+- id: lan-access\s*\r?\n\s+name: (?:dsh-lan-access|dsh-lan-webui)\s*\r?\n?)+'
     $new = [regex]::Replace($text, $pattern, '')
     if ($new -ne $text) { Set-Content -LiteralPath $PatchPath -Value $new -NoNewline -Encoding utf8; Write-Host "Removed loader entry from $PatchPath" }
   }
@@ -88,7 +101,8 @@ if ($Uninstall) {
   if (Test-Path -LiteralPath $manifestPath) {
     try {
       $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-      if (@($manifest.dsh.profile.bundles) -contains $PkgName) {
+      $bundles = @($manifest.dsh.profile.bundles)
+      if (($bundles -contains $PkgName) -or ($bundles -contains $OldPkgName)) {
         Write-Warning "The '$PkgName' bundle is still listed in $manifestPath; remove it from the in-app Plugins page too."
       }
     } catch { }
@@ -112,7 +126,16 @@ $app = Resolve-AppExe
 Write-Host "App:        $app"
 Write-Host "Profile:    $ProfileDir"
 
-# 1. copy the package into the profile
+# 1. copy the package into the profile, migrating an old-name install first so
+#    the profile never ends up with both package directories side by side.
+if ((Test-Path -LiteralPath $OldTargetDir) -and (-not (Test-Path -LiteralPath $TargetDir))) {
+  Copy-Item -LiteralPath $OldTargetDir -Destination $TargetDir -Recurse -Force
+  Remove-Item -LiteralPath $OldTargetDir -Recurse -Force
+  Write-Host "Migrated:   $OldTargetDir -> $TargetDir"
+} elseif (Test-Path -LiteralPath $OldTargetDir) {
+  Remove-Item -LiteralPath $OldTargetDir -Recurse -Force
+  Write-Host "Removed:    leftover $OldTargetDir ('$PkgName' is already installed)"
+}
 New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
 $files = @('index.js', 'client.js', 'package.json', 'cordis.patch.yml', 'setup.js', 'README.md')
 foreach ($name in $files) {
@@ -127,19 +150,41 @@ $bundleProvided = $false
 if (Test-Path -LiteralPath $manifestPath) {
   try {
     $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-    $bundleProvided = @($manifest.dsh.profile.bundles) -contains $PkgName
+    $bundles = @($manifest.dsh.profile.bundles)
+    # Either identity counts as installed. The manifest is the plugin-manager
+    # record of the package name, so rewrite an old-name entry to the current one.
+    if (($bundles -contains $PkgName) -or ($bundles -contains $OldPkgName)) {
+      $bundleProvided = $true
+      if ($bundles -contains $OldPkgName) {
+        $renamedBundles = @($bundles | ForEach-Object { if ($_ -eq $OldPkgName) { $PkgName } else { $_ } } | Select-Object -Unique)
+        $manifest.dsh.profile.bundles = $renamedBundles
+        # Written without a BOM so the app keeps parsing its own manifest.
+        [System.IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 50))
+        Write-Host "Manifest:   renamed the '$OldPkgName' entry to '$PkgName' in $manifestPath"
+      }
+    }
   } catch { }
 }
 $entry = @'
 
 - insert:
     - id: lan-access
-      name: dsh-lan-access
+      name: dsh-lan-webui
 '@
 $patchText = if (Test-Path -LiteralPath $PatchPath) { Get-Content -LiteralPath $PatchPath -Raw } else { '' }
+# An entry left by an old install is renamed in place instead of inserting a
+# second one (the service id lan-access is not the module identity and stays).
+if ($patchText) {
+  $renamedPatch = [regex]::Replace($patchText, '(?m)^(\s+- id: lan-access\s*\r?\n\s+name:\s*)dsh-lan-access(\s*)$', ('${1}' + $PkgName + '${2}'))
+  if ($renamedPatch -ne $patchText) {
+    Set-Content -LiteralPath $PatchPath -Value $renamedPatch -NoNewline -Encoding utf8
+    Write-Host "Patched:    renamed the '$OldPkgName' entry in $PatchPath to '$PkgName'"
+    $patchText = $renamedPatch
+  }
+}
 if ($bundleProvided) {
   Write-Host "Patched:    skipped (the '$PkgName' bundle already inserts the entry)"
-} elseif ($patchText -notmatch '(?m)^\s+name:\s*dsh-lan-access\s*$') {
+} elseif ($patchText -notmatch '(?m)^\s+name:\s*(?:dsh-lan-access|dsh-lan-webui)\s*$') {
   Add-Content -LiteralPath $PatchPath -Value $entry -Encoding utf8
   Write-Host "Patched:    $PatchPath"
 } else {
